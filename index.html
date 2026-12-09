@@ -97,11 +97,12 @@ function tree(k,depth=0){
   return `<li><div class="node ${have.has(c)||(ci.antique&&owned.has(c))?"ok":""}" data-have="${c}" style="cursor:pointer" title="Click to mark as owned">${img(c)}<span class="${ci.antique?"a":""}">${ci.name}</span><span class="cost">${ci.cost||""}${ci.rcost&&ci.alts.length?` · recipe ${ci.rcost}`:""}</span>${ci.antique?'<span class="tag">antique</span>':""}</div>${tree(c,depth+1)}</li>`}).join("")}${it.rcost?`<li><div class="node"><span class="cost">+ recipe scroll ${it.rcost}g</span></div></li>`:""}</ul>`).join("")}
 function render(){
  const rem=D.checklist.filter(a=>!owned.has(a));
- document.getElementById("prog").textContent=`${owned.size} / ${D.checklist.length} antiques purchased · ${rem.length} remaining`;
+ const T=D.target||D.checklist.length,need=Math.max(0,T-owned.size);
+ document.getElementById("prog").textContent=`${owned.size} / ${T} antiques purchased · ${need} more needed (the achievement counts any ${T} of these ${D.checklist.length})`;
  // recommendation
  const rank=Object.keys(usable).map(h=>{const list=rem.filter(a=>usable[h].has(a));return{h,list,direct:rem.filter(a=>D.pool[h].includes(a)).length,sc:list.reduce((n,a)=>n+1+progress(a),0)}})
   .sort((a,b)=>b.sc-a.sc||b.list.length-a.list.length||b.direct-a.direct||D.heroes[a.h].name.localeCompare(D.heroes[b.h].name));
- document.getElementById("rec").innerHTML=!rem.length?'<div class="hero best"><div class="n">All antiques purchased 🎉</div></div>':
+ document.getElementById("rec").innerHTML=(!rem.length||!need)?'<div class="hero best"><div class="n">Achievement complete 🎉</div></div>':
   rank.slice(0,4).map((r,i)=>`<div class="hero ${r.h===sel?"sel":""}" data-h="${r.h}">${D.heroes[r.h].icon?`<img class="hp" src="img/hero_${r.h}.png">`:""}<div><div class="n">${i?"":"★ "}${D.heroes[r.h].name}</div><div><span class="c">${r.list.length}</span> of ${rem.length} remaining antiques usable <span class="cost">(${r.direct} buyable directly)</span></div><div class="ic">${r.list.map(a=>img(a,`title="${nm(a)}"`)).join("")}</div></div></div>`).join("");
  document.querySelectorAll(".hero[data-h]").forEach(e=>e.onclick=()=>{sel=e.dataset.h;hsel.value=sel;render()});heroPanel(rem);
  // list
