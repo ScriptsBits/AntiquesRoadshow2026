@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Midway Antique Tracker</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#0e1420;--card:#171f30;--card2:#1e2840;--line:#2a3654;--txt:#e6ebf5;--dim:#8d9ab5;--gold:#f2c14e;--ok:#4fd18b;--blue:#7cc4ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.4 Inter,Segoe UI,sans-serif}
+header{padding:18px 24px 8px}h1{margin:0 0 4px;font-size:20px}.sub{color:var(--dim)}
+.rec{padding:0 24px 8px;display:flex;gap:12px;flex-wrap:wrap}
+.hero{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;gap:12px;align-items:center;min-width:300px;cursor:pointer}
+.hero.sel{border:2px solid var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.hero img.hp{width:96px;height:54px;object-fit:cover;border-radius:6px;background:#000}
+.hero .n{font-weight:700;font-size:16px}.hero .c{color:var(--gold);font-weight:700}
+.hero .ic{display:flex;flex-wrap:wrap;gap:2px;margin-top:4px}.hero .ic img{width:28px;height:21px;border-radius:3px}
+.tag{font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:.08em}
+.bar{padding:6px 24px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+button,input[type=search]{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
+button{cursor:pointer}button:hover{border-color:var(--gold)}
+#panel{padding:0 24px}.panel{background:var(--card);border:1px solid var(--blue);border-radius:10px;padding:12px;margin:6px 0}.comps{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}.comp{display:flex;gap:8px;align-items:center;background:var(--card2);border-radius:6px;padding:6px}.b a{}.a{color:var(--gold)}.comp img{width:44px;height:33px;border-radius:4px}
+main{padding:8px 24px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.card.done{opacity:.55}.card.done .nm{text-decoration:line-through}
+.head{display:flex;gap:10px;align-items:center;padding:10px;cursor:pointer}
+.head img{width:48px;height:36px;border-radius:4px}.head .nm{font-weight:700}.head .meta{color:var(--dim);font-size:12px}
+.head input{width:20px;height:20px;accent-color:var(--ok)}.sp{flex:1}
+.body{display:none;padding:0 12px 12px;border-top:1px solid var(--line)}.card.open .body{display:block}
+h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--dim)}
+ul.tree{list-style:none;margin:0;padding-left:18px;border-left:1px solid var(--line)}ul.tree.root{padding-left:0;border:0}
+.node{display:flex;align-items:center;gap:6px;padding:2px 0}.node img{width:30px;height:22px;border-radius:3px}
+.node .a{color:var(--gold)}.node.ok{color:var(--ok)}.cost{color:var(--dim);font-size:12px}
+.or{color:var(--dim);font-size:11px;margin:6px 0 2px;text-transform:uppercase}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{display:flex;align-items:center;gap:6px;background:var(--card2);border-radius:6px;padding:3px 8px 3px 3px;font-size:12px}
+.chip img{width:44px;height:25px;border-radius:3px;object-fit:cover}.chip.top{outline:1px solid var(--gold)}.chip small{color:var(--dim)}
+</style></head><body>
+<header><h1>Midway of Madness · Antique Tracker</h1>
+<div class="sub" id="prog"></div></header>
+<div class="tag" style="padding:0 24px">Next hero to play</div>
+<div class="rec" id="rec"></div>
+<div class="bar"><input type="search" id="q" placeholder="Filter antiques / heroes…">
+<select id="hsel"><option value="">Select a hero…</option></select> <button id="hide">Hide purchased</button><button id="all">Expand all</button>
+<button id="exp">Export</button><button id="imp">Import</button><button id="rst">Reset</button></div>
+<div id="panel"></div><main id="list"></main>
+<script src="data.js"></script>
+<script>
+const D=DATA, KEY="antiques_owned", PATH=location.pathname.replace(/[^\/]*$/,"");
+const getC=()=>{const m=document.cookie.split("; ").find(c=>c.startsWith(KEY+"="));try{return m?decodeURIComponent(m.slice(KEY.length+1)).split(",").filter(Boolean).map(x=>"item_"+x):[]}catch(e){return[]}};
+let sel="",owned=new Set(getC()), open=new Set(), hideDone=false, showAll=false, q="";
+const save=()=>{document.cookie=KEY+"="+encodeURIComponent([...owned].map(k=>k.slice(5)).join(","))+"; max-age=63072000; path="+PATH+"; SameSite=Lax"};
+const nm=k=>D.items[k]?.name||k, img=(k,c="")=>D.items[k]?.icon?`<img src="img/${k}.png" alt="" ${c}>`:"";
+// which antiques can each hero use: pool antiques + antique components (recursive) of them
+const parents={}; // antique -> set of pool antiques that contain it (itself excluded)
+function comps(k,acc=new Set()){for(const alt of D.items[k].alts)for(const c of alt){if(D.items[c].antique)acc.add(c);comps(c,acc)}return acc}
+const usable={}; // hero -> Set(antique)
+const buyers={}; // antique -> {direct:[heroes], via:{hero:Set(pool antique)}}
+D.checklist.forEach(a=>buyers[a]={direct:new Set(),via:{}});
+for(const [h,list] of Object.entries(D.pool)){usable[h]=new Set();
+ for(const a of list){if(buyers[a]){usable[h].add(a);buyers[a].direct.add(h)}
+  for(const c of comps(a)){if(!buyers[c])continue;usable[h].add(c);if(c!==a)((buyers[c].via[h]??=new Set())).add(a)}}}
+function leaves(k,acc={}){const it=D.items[k];if(!it.alts.length){acc[k]=1;return acc}for(const alt of it.alts)for(const c of alt)leaves(c,acc);return acc}
+function mids(k,root=true,acc={}){const it=D.items[k];if(!root&&it.alts.length)acc[k]=1;for(const alt of it.alts)for(const c of alt)mids(c,false,acc);return acc}
+function heroPanel(rem){
+ const P=document.getElementById("panel");if(!sel){P.innerHTML="";return}
+ const targets=rem.filter(a=>usable[sel].has(a));const comp={};
+ targets.forEach(t=>Object.keys(leaves(t)).forEach(l=>(comp[l]??=new Set()).add(t)));
+ const cx={};targets.forEach(t=>Object.keys(mids(t)).forEach(m=>(cx[m]??=new Set()).add(t)));
+ const crow=Object.entries(cx).sort((a,b)=>b[1].size-a[1].size||nm(a[0]).localeCompare(nm(b[0])));
+ const rows=Object.entries(comp).sort((a,b)=>b[1].size-a[1].size||nm(a[0]).localeCompare(nm(b[0])));
+ P.innerHTML=`<div class="panel"><div style="display:flex;gap:10px;align-items:center"><b style="font-size:16px">${D.heroes[sel].name}</b><span class="cost">${targets.length} remaining antiques reachable · ${rows.length} basic components</span><span class="sp"></span><button id="clr">Clear hero</button></div>
+ <h3>Basic components to buy (most useful first)</h3><div class="comps">${rows.map(([l,s])=>`<div class="comp">${img(l)}<div><b>${nm(l)}</b> <span class="cost">${D.items[l].cost}g</span><div class="cost">${s.size} antique${s.size>1?"s":""}: ${[...s].map(nm).join(", ")}</div></div></div>`).join("")||'<div class="cost">Nothing left for this hero.</div>'}</div>
+ <h3>Complex components to buy (what the basics build into)</h3><div class="comps">${crow.map(([m,s])=>`<div class="comp">${img(m)}<div><b class="${D.items[m].antique?"a":""}">${nm(m)}</b> <span class="cost">${D.items[m].cost}g</span><div class="cost">from ${D.items[m].alts.map(al=>al.map(nm).join(" + ")).join(" / ")}</div><div class="cost">→ ${[...s].map(nm).join(", ")}</div></div></div>`).join("")||'<div class="cost">None.</div>'}</div></div>`;
+ document.getElementById("clr").onclick=()=>{sel="";hsel.value="";render()}}
+function chip(h,extra=""){return `<span class="chip" title="${D.heroes[h].name}">${D.heroes[h].icon?`<img src="img/hero_${h}.png">`:""}${D.heroes[h].name}${extra}</span>`}
+function tree(k,depth=0){
+ const it=D.items[k];if(!it.alts.length)return"";
+ return it.alts.map((alt,i)=>`${it.alts.length>1?`<div class="or">${i?"or":"Option 1"}${i?" option "+(i+1):""}</div>`:""}<ul class="tree ${depth?"":"root"}">${alt.map(c=>{const ci=D.items[c];
+  return `<li><div class="node ${ci.antique&&owned.has(c)?"ok":""}">${img(c)}<span class="${ci.antique?"a":""}">${ci.name}</span><span class="cost">${ci.cost||""}${ci.rcost&&ci.alts.length?` · recipe ${ci.rcost}`:""}</span>${ci.antique?'<span class="tag">antique</span>':""}</div>${tree(c,depth+1)}</li>`}).join("")}${it.rcost?`<li><div class="node"><span class="cost">+ recipe scroll ${it.rcost}g</span></div></li>`:""}</ul>`).join("")}
+function render(){
+ const rem=D.checklist.filter(a=>!owned.has(a));
+ document.getElementById("prog").textContent=`${owned.size} / ${D.checklist.length} antiques purchased · ${rem.length} remaining`;
+ // recommendation
+ const rank=Object.keys(usable).map(h=>({h,list:rem.filter(a=>usable[h].has(a)),direct:rem.filter(a=>D.pool[h].includes(a)).length}))
+  .sort((a,b)=>b.list.length-a.list.length||b.direct-a.direct||D.heroes[a.h].name.localeCompare(D.heroes[b.h].name));
+ document.getElementById("rec").innerHTML=!rem.length?'<div class="hero best"><div class="n">All antiques purchased 🎉</div></div>':
+  rank.slice(0,4).map((r,i)=>`<div class="hero ${r.h===sel?"sel":""}" data-h="${r.h}">${D.heroes[r.h].icon?`<img class="hp" src="img/hero_${r.h}.png">`:""}<div><div class="n">${i?"":"★ "}${D.heroes[r.h].name}</div><div><span class="c">${r.list.length}</span> of ${rem.length} remaining antiques usable <span class="cost">(${r.direct} buyable directly)</span></div><div class="ic">${r.list.map(a=>img(a,`title="${nm(a)}"`)).join("")}</div></div></div>`).join("");
+ document.querySelectorAll(".hero[data-h]").forEach(e=>e.onclick=()=>{sel=e.dataset.h;hsel.value=sel;render()});heroPanel(rem);
+ // list
+ const L=document.getElementById("list"),ql=q.toLowerCase();
+ let arr=D.checklist.filter(a=>!(hideDone&&owned.has(a)));
+ if(ql)arr=arr.filter(a=>nm(a).toLowerCase().includes(ql)||[...buyers[a].direct,...Object.keys(buyers[a].via)].some(h=>D.heroes[h].name.toLowerCase().includes(ql)));
+ arr.sort((a,b)=>owned.has(a)-owned.has(b)||D.items[b].cost-D.items[a].cost);
+ L.innerHTML=arr.map(a=>{const b=buyers[a],it=D.items[a],isOpen=showAll||open.has(a);
+  const viaList=Object.entries(b.via).sort((x,y)=>D.heroes[x[0]].name.localeCompare(D.heroes[y[0]].name));
+  const usedIn=[...new Set(viaList.flatMap(([,s])=>[...s]))];
+  return `<div class="card ${owned.has(a)?"done":""} ${isOpen?"open":""}" data-a="${a}"><div class="head">${img(a)}<div><div class="nm">${it.name}</div><div class="meta">${it.cost}g · ${b.direct.size} heroes direct${viaList.length?` · ${viaList.length} via upgrade`:""}</div></div><div class="sp"></div><input type="checkbox" ${owned.has(a)?"checked":""} title="Purchased"></div>
+  <div class="body"><h3>Recipe</h3>${it.alts.length?tree(a):'<div class="cost">No recipe (bought as is)</div>'}
+  ${b.direct.size?`<h3>Heroes that can buy it (${b.direct.size})</h3><div class="chips">${[...b.direct].sort().map(h=>chip(h)).join("")}</div>`:""}
+  ${viaList.length?`<h3>Also usable as a component · heroes that can buy ${usedIn.map(nm).join(", ")} (${viaList.length})</h3><div class="chips">${viaList.map(([h,s])=>chip(h,` <small>→ ${[...s].map(nm).join(", ")}</small>`)).join("")}</div>`:""}</div></div>`}).join("");
+ L.querySelectorAll(".card").forEach(c=>{const a=c.dataset.a;
+  c.querySelector(".head").onclick=e=>{if(e.target.type==="checkbox")return;open.has(a)?open.delete(a):open.add(a);c.classList.toggle("open")};
+  c.querySelector("input").onchange=e=>{e.target.checked?owned.add(a):owned.delete(a);save();render()}});
+}
+q_=document.getElementById("q");q_.oninput=e=>{q=e.target.value;render()};
+hide.onclick=()=>{hideDone=!hideDone;hide.textContent=hideDone?"Show purchased":"Hide purchased";render()};
+all.onclick=()=>{showAll=!showAll;all.textContent=showAll?"Collapse all":"Expand all";render()};
+exp.onclick=()=>{const b=new Blob([JSON.stringify([...owned])],{type:"application/json"}),u=document.createElement("a");u.href=URL.createObjectURL(b);u.download="antiques_owned.json";u.click()};
+imp.onclick=()=>{const i=document.createElement("input");i.type="file";i.onchange=async()=>{owned=new Set(JSON.parse(await i.files[0].text()));save();render()};i.click()};
+rst.onclick=()=>{if(confirm("Clear all purchased antiques?")){owned.clear();save();render()}};
+Object.keys(D.heroes).sort((a,b)=>D.heroes[a].name.localeCompare(D.heroes[b].name)).forEach(h=>hsel.add(new Option(D.heroes[h].name,h)));
+hsel.onchange=()=>{sel=hsel.value;render()};
+render();
+</script></body></html>
