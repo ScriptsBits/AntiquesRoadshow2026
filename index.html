@@ -15,7 +15,7 @@ header{padding:18px 24px 8px}h1{margin:0 0 4px;font-size:20px}.sub{color:var(--d
 .bar{padding:6px 24px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 button,input[type=search]{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
 button{cursor:pointer}button:hover{border-color:var(--gold)}
-#panel{padding:0 24px}.panel{background:var(--card);border:1px solid var(--blue);border-radius:10px;padding:12px;margin:6px 0}.comps{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}.comp{display:flex;gap:8px;align-items:center;background:var(--card2);border-radius:6px;padding:6px}.b a{}.a{color:var(--gold)}.comp img{width:44px;height:33px;border-radius:4px}
+#panel{padding:0 24px}.panel{background:var(--card);border:1px solid var(--blue);border-radius:10px;padding:12px;margin:6px 0}.comps{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}.comp{display:flex;gap:8px;align-items:center;background:var(--card2);border-radius:6px;padding:6px}.b a{}.a{color:var(--gold)}.comp.have{outline:1px solid var(--ok);opacity:.75}.comp{cursor:pointer}.mini-row{display:flex;flex-wrap:wrap;gap:3px;margin-top:3px;align-items:center}img.mini{width:30px;height:22px;border-radius:3px}.pri{display:flex;flex-direction:column;align-items:center}.pri img{width:44px;height:33px;border-radius:4px}.pri small{color:var(--dim);font-size:10px}.comp img{width:44px;height:33px;border-radius:4px}
 main{padding:8px 24px 40px;display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px;align-items:start}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .card.done{opacity:.55}.card.done .nm{text-decoration:line-through}
@@ -37,7 +37,7 @@ ul.tree{list-style:none;margin:0;padding-left:18px;border-left:1px solid var(--l
 <div class="rec" id="rec"></div>
 <div class="bar"><input type="search" id="q" placeholder="Filter antiques / heroes…">
 <select id="hsel"><option value="">Select a hero…</option></select> <button id="hide">Hide purchased</button><button id="all">Expand all</button>
-<button id="exp">Export</button><button id="imp">Import</button><button id="rst">Reset</button></div>
+<button id="exp">Export</button><button id="imp">Import</button><button id="rst">Reset</button> <button id="rsth">Clear owned components</button></div>
 <div id="panel"></div><main id="list"></main>
 <script src="data.js"></script>
 <script>
@@ -55,30 +55,48 @@ D.checklist.forEach(a=>buyers[a]={direct:new Set(),via:{}});
 for(const [h,list] of Object.entries(D.pool)){usable[h]=new Set();
  for(const a of list){if(buyers[a]){usable[h].add(a);buyers[a].direct.add(h)}
   for(const c of comps(a)){if(!buyers[c])continue;usable[h].add(c);if(c!==a)((buyers[c].via[h]??=new Set())).add(a)}}}
-function leaves(k,acc={}){const it=D.items[k];if(!it.alts.length){acc[k]=1;return acc}for(const alt of it.alts)for(const c of alt)leaves(c,acc);return acc}
-function mids(k,root=true,acc={}){const it=D.items[k];if(!root&&it.alts.length)acc[k]=1;for(const alt of it.alts)for(const c of alt)mids(c,false,acc);return acc}
+const have=new Set(getC2());
+function getC2(){const m=document.cookie.split("; ").find(c=>c.startsWith("antiques_have="));try{return m?decodeURIComponent(m.slice(14)).split(",").filter(Boolean).map(x=>"item_"+x):[]}catch(e){return[]}}
+const saveHave=()=>{document.cookie="antiques_have="+encodeURIComponent([...have].map(k=>k.slice(5)).join(","))+"; max-age=63072000; path="+PATH+"; SameSite=Lax"};
+const memo=new Map();
+function remaining(k){ // gold still needed to own k, given what you have
+ if(have.has(k))return 0;const it=D.items[k];if(!it.alts.length)return it.cost;
+ return Math.min(...it.alts.map(al=>al.reduce((n,c)=>n+remaining(c),0)))+it.rcost}
+const progress=t=>{const c=D.items[t].cost||1;return Math.max(0,Math.min(1,1-remaining(t)/c))};
+// walk a target's tree without descending below items you have; returns {basic:Set, complex:Set}
+function walk(k,root=true,acc={basic:new Set(),complex:new Set()}){
+ const it=D.items[k];
+ if(!root){(it.alts.length?acc.complex:acc.basic).add(k);if(have.has(k))return acc}
+ for(const alt of it.alts)for(const c of alt)walk(c,false,acc);return acc}
+const ticons=(s)=>[...s].map(t=>`<img src="img/${t}.png" class="mini" title="${nm(t)} · ${remaining(t)}g to go">`).join("");
+function compRow(l,s){const h=have.has(l),it=D.items[l];
+ return `<div class="comp ${h?"have":""}" data-have="${l}" title="Click to mark as ${h?"not owned":"owned"}">${img(l)}<div><b class="${it.antique?"a":""}">${nm(l)}</b> <span class="cost">${it.cost}g${h?" · ✓ have":""}</span>${it.alts.length?`<div class="cost">from ${it.alts.map(al=>al.map(nm).join(" + ")).join(" / ")}</div>`:""}<div class="mini-row">${ticons(s)}</div></div></div>`}
 function heroPanel(rem){
  const P=document.getElementById("panel");if(!sel){P.innerHTML="";return}
- const targets=rem.filter(a=>usable[sel].has(a));const comp={};
- targets.forEach(t=>Object.keys(leaves(t)).forEach(l=>(comp[l]??=new Set()).add(t)));
- const cx={};targets.forEach(t=>Object.keys(mids(t)).forEach(m=>(cx[m]??=new Set()).add(t)));
- const crow=Object.entries(cx).sort((a,b)=>b[1].size-a[1].size||nm(a[0]).localeCompare(nm(b[0])));
- const rows=Object.entries(comp).sort((a,b)=>b[1].size-a[1].size||nm(a[0]).localeCompare(nm(b[0])));
- P.innerHTML=`<div class="panel"><div style="display:flex;gap:10px;align-items:center"><b style="font-size:16px">${D.heroes[sel].name}</b><span class="cost">${targets.length} remaining antiques reachable · ${rows.length} basic components</span><span class="sp"></span><button id="clr">Clear hero</button></div>
- <h3>Basic components to buy (most useful first)</h3><div class="comps">${rows.map(([l,s])=>`<div class="comp">${img(l)}<div><b>${nm(l)}</b> <span class="cost">${D.items[l].cost}g</span><div class="cost">${s.size} antique${s.size>1?"s":""}: ${[...s].map(nm).join(", ")}</div></div></div>`).join("")||'<div class="cost">Nothing left for this hero.</div>'}</div>
- <h3>Complex components to buy (what the basics build into)</h3><div class="comps">${crow.map(([m,s])=>`<div class="comp">${img(m)}<div><b class="${D.items[m].antique?"a":""}">${nm(m)}</b> <span class="cost">${D.items[m].cost}g</span><div class="cost">from ${D.items[m].alts.map(al=>al.map(nm).join(" + ")).join(" / ")}</div><div class="cost">→ ${[...s].map(nm).join(", ")}</div></div></div>`).join("")||'<div class="cost">None.</div>'}</div></div>`;
+ const targets=rem.filter(a=>usable[sel].has(a)).sort((a,b)=>remaining(a)-remaining(b));
+ const B={},C={};
+ targets.forEach(t=>{const w=walk(t);w.basic.forEach(l=>(B[l]??=new Set()).add(t));w.complex.forEach(l=>(C[l]??=new Set()).add(t))});
+ const score=s=>[...s].reduce((n,t)=>n+1+progress(t),0);
+ const ord=o=>Object.entries(o).sort((a,b)=>have.has(a[0])-have.has(b[0])||score(b[1])-score(a[1])||nm(a[0]).localeCompare(nm(b[0])));
+ const rows=ord(B),crow=ord(C);
+ P.innerHTML=`<div class="panel"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:16px">${D.heroes[sel].name}</b><span class="cost">${targets.length} remaining antiques reachable · click a component you own</span><span class="sp"></span><button id="clr">Clear hero</button></div>
+ <h3>Priority antiques (closest first)</h3><div class="mini-row">${targets.map(t=>`<span class="pri" title="${nm(t)} · ${remaining(t)}g to go">${img(t)}<small>${remaining(t)}g</small></span>`).join("")}</div>
+ <h3>Basic components to buy</h3><div class="comps">${rows.map(([l,s])=>compRow(l,s)).join("")||'<div class="cost">Nothing left.</div>'}</div>
+ <h3>Complex components to buy (what the basics build into)</h3><div class="comps">${crow.map(([l,s])=>compRow(l,s)).join("")||'<div class="cost">None.</div>'}</div></div>`;
  document.getElementById("clr").onclick=()=>{sel="";hsel.value="";render()}}
+function toggleHave(l){have.has(l)?have.delete(l):have.add(l);saveHave();render()}
+document.addEventListener("click",e=>{const c=e.target.closest("[data-have]");if(c)toggleHave(c.dataset.have)});
 function chip(h,extra=""){return `<span class="chip" title="${D.heroes[h].name}">${D.heroes[h].icon?`<img src="img/hero_${h}.png">`:""}${D.heroes[h].name}${extra}</span>`}
 function tree(k,depth=0){
  const it=D.items[k];if(!it.alts.length)return"";
  return it.alts.map((alt,i)=>`${it.alts.length>1?`<div class="or">${i?"or":"Option 1"}${i?" option "+(i+1):""}</div>`:""}<ul class="tree ${depth?"":"root"}">${alt.map(c=>{const ci=D.items[c];
-  return `<li><div class="node ${ci.antique&&owned.has(c)?"ok":""}">${img(c)}<span class="${ci.antique?"a":""}">${ci.name}</span><span class="cost">${ci.cost||""}${ci.rcost&&ci.alts.length?` · recipe ${ci.rcost}`:""}</span>${ci.antique?'<span class="tag">antique</span>':""}</div>${tree(c,depth+1)}</li>`}).join("")}${it.rcost?`<li><div class="node"><span class="cost">+ recipe scroll ${it.rcost}g</span></div></li>`:""}</ul>`).join("")}
+  return `<li><div class="node ${have.has(c)||(ci.antique&&owned.has(c))?"ok":""}" data-have="${c}" style="cursor:pointer" title="Click to mark as owned">${img(c)}<span class="${ci.antique?"a":""}">${ci.name}</span><span class="cost">${ci.cost||""}${ci.rcost&&ci.alts.length?` · recipe ${ci.rcost}`:""}</span>${ci.antique?'<span class="tag">antique</span>':""}</div>${tree(c,depth+1)}</li>`}).join("")}${it.rcost?`<li><div class="node"><span class="cost">+ recipe scroll ${it.rcost}g</span></div></li>`:""}</ul>`).join("")}
 function render(){
  const rem=D.checklist.filter(a=>!owned.has(a));
  document.getElementById("prog").textContent=`${owned.size} / ${D.checklist.length} antiques purchased · ${rem.length} remaining`;
  // recommendation
- const rank=Object.keys(usable).map(h=>({h,list:rem.filter(a=>usable[h].has(a)),direct:rem.filter(a=>D.pool[h].includes(a)).length}))
-  .sort((a,b)=>b.list.length-a.list.length||b.direct-a.direct||D.heroes[a.h].name.localeCompare(D.heroes[b.h].name));
+ const rank=Object.keys(usable).map(h=>{const list=rem.filter(a=>usable[h].has(a));return{h,list,direct:rem.filter(a=>D.pool[h].includes(a)).length,sc:list.reduce((n,a)=>n+1+progress(a),0)}})
+  .sort((a,b)=>b.sc-a.sc||b.list.length-a.list.length||b.direct-a.direct||D.heroes[a.h].name.localeCompare(D.heroes[b.h].name));
  document.getElementById("rec").innerHTML=!rem.length?'<div class="hero best"><div class="n">All antiques purchased 🎉</div></div>':
   rank.slice(0,4).map((r,i)=>`<div class="hero ${r.h===sel?"sel":""}" data-h="${r.h}">${D.heroes[r.h].icon?`<img class="hp" src="img/hero_${r.h}.png">`:""}<div><div class="n">${i?"":"★ "}${D.heroes[r.h].name}</div><div><span class="c">${r.list.length}</span> of ${rem.length} remaining antiques usable <span class="cost">(${r.direct} buyable directly)</span></div><div class="ic">${r.list.map(a=>img(a,`title="${nm(a)}"`)).join("")}</div></div></div>`).join("");
  document.querySelectorAll(".hero[data-h]").forEach(e=>e.onclick=()=>{sel=e.dataset.h;hsel.value=sel;render()});heroPanel(rem);
@@ -86,11 +104,11 @@ function render(){
  const L=document.getElementById("list"),ql=q.toLowerCase();
  let arr=D.checklist.filter(a=>!(hideDone&&owned.has(a)));
  if(ql)arr=arr.filter(a=>nm(a).toLowerCase().includes(ql)||[...buyers[a].direct,...Object.keys(buyers[a].via)].some(h=>D.heroes[h].name.toLowerCase().includes(ql)));
- arr.sort((a,b)=>owned.has(a)-owned.has(b)||D.items[b].cost-D.items[a].cost);
+ arr.sort((a,b)=>owned.has(a)-owned.has(b)||(have.size?remaining(a)-remaining(b):D.items[b].cost-D.items[a].cost));
  L.innerHTML=arr.map(a=>{const b=buyers[a],it=D.items[a],isOpen=showAll||open.has(a);
   const viaList=Object.entries(b.via).sort((x,y)=>D.heroes[x[0]].name.localeCompare(D.heroes[y[0]].name));
   const usedIn=[...new Set(viaList.flatMap(([,s])=>[...s]))];
-  return `<div class="card ${owned.has(a)?"done":""} ${isOpen?"open":""}" data-a="${a}"><div class="head">${img(a)}<div><div class="nm">${it.name}</div><div class="meta">${it.cost}g · ${b.direct.size} heroes direct${viaList.length?` · ${viaList.length} via upgrade`:""}</div></div><div class="sp"></div><input type="checkbox" ${owned.has(a)?"checked":""} title="Purchased"></div>
+  return `<div class="card ${owned.has(a)?"done":""} ${isOpen?"open":""}" data-a="${a}"><div class="head">${img(a)}<div><div class="nm">${it.name}</div><div class="meta">${it.cost}g · ${have.size?`${remaining(a)}g to go · `:""}${b.direct.size} heroes direct${viaList.length?` · ${viaList.length} via upgrade`:""}</div></div><div class="sp"></div><input type="checkbox" ${owned.has(a)?"checked":""} title="Purchased"></div>
   <div class="body"><h3>Recipe</h3>${it.alts.length?tree(a):'<div class="cost">No recipe (bought as is)</div>'}
   ${b.direct.size?`<h3>Heroes that can buy it (${b.direct.size})</h3><div class="chips">${[...b.direct].sort().map(h=>chip(h)).join("")}</div>`:""}
   ${viaList.length?`<h3>Also usable as a component · heroes that can buy ${usedIn.map(nm).join(", ")} (${viaList.length})</h3><div class="chips">${viaList.map(([h,s])=>chip(h,` <small>→ ${[...s].map(nm).join(", ")}</small>`)).join("")}</div>`:""}</div></div>`}).join("");
@@ -103,6 +121,7 @@ hide.onclick=()=>{hideDone=!hideDone;hide.textContent=hideDone?"Show purchased":
 all.onclick=()=>{showAll=!showAll;all.textContent=showAll?"Collapse all":"Expand all";render()};
 exp.onclick=()=>{const b=new Blob([JSON.stringify([...owned])],{type:"application/json"}),u=document.createElement("a");u.href=URL.createObjectURL(b);u.download="antiques_owned.json";u.click()};
 imp.onclick=()=>{const i=document.createElement("input");i.type="file";i.onchange=async()=>{owned=new Set(JSON.parse(await i.files[0].text()));save();render()};i.click()};
+rsth.onclick=()=>{have.clear();saveHave();render()};
 rst.onclick=()=>{if(confirm("Clear all purchased antiques?")){owned.clear();save();render()}};
 Object.keys(D.heroes).sort((a,b)=>D.heroes[a].name.localeCompare(D.heroes[b].name)).forEach(h=>hsel.add(new Option(D.heroes[h].name,h)));
 hsel.onchange=()=>{sel=hsel.value;render()};
